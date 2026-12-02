@@ -39,6 +39,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CoreService : VpnService() {
     private val main = Handler(Looper.getMainLooper())
 
+    // The Go core must keep its own sockets outside this VPN, while the
+    // app's WebView and other app traffic are routed into the TUN.
+    private val socketProtector = object : mobile.SocketProtector {
+        override fun protect(fd: Int): Boolean = this@CoreService.protect(fd)
+    }
+
+    private fun clearSocketProtection() {
+        mobile.Mobile.setSocketProtectionRequired(false)
+        mobile.Mobile.setSocketProtector(null)
+    }
+
     /** The country the notification shows; "" for "Connecting…", NO_NETWORK for none. */
     private var shownCountry: String? = null
 
@@ -283,6 +294,10 @@ class CoreService : VpnService() {
             return false
         }
         return try {
+            // Register before establishing the TUN: core-owned sockets must
+            // bypass it, but the app package itself will now use the VPN.
+            mobile.Mobile.setSocketProtector(socketProtector)
+            mobile.Mobile.setSocketProtectionRequired(true)
             // tun.mtu when the user set one, else the app's own.
             val mtu = mobile.Mobile.tunMTU().takeIf { it > 0 } ?: MTU
             val config = mobile.Mobile.tunConfig(mtu)
@@ -298,14 +313,16 @@ class CoreService : VpnService() {
                 .addRoute("::", 0)
             applyApps(builder)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
-            val tun = builder.establish() ?: return false
+            val tun = builder.establish() ?: run { clearSocketProtection(); return false }
             if (!Tun2Socks.start(config, tun)) {
+                clearSocketProtection()
                 Log.e(TAG, "the VPN's tunnel did not start")
                 return false
             }
             tunnelUpAt = System.currentTimeMillis()
             true
         } catch (e: Throwable) { // An Error too: the native library may not load.
+            clearSocketProtection()
             Log.e(TAG, "the VPN did not start", e)
             Toast.makeText(this, e.message ?: e.toString(), Toast.LENGTH_LONG).show()
             false
@@ -319,7 +336,8 @@ class CoreService : VpnService() {
      */
     private fun applyApps(builder: Builder) {
         if (!routingEnabled(this)) {
-            builder.addDisallowedApplication(packageName)
+            // No app filter: include the VPN host app too. Its core sockets
+            // are excluded individually through VpnService.protect(fd).
             return
         }
         fun each(packages: Set<String>, add: (String) -> Unit) {
@@ -337,14 +355,13 @@ class CoreService : VpnService() {
         // chosen. The Builder keeps what was added, so the count decides.
         if (appMode(this) == MODE_INCLUDE) {
             var added = 0
-            each(appSet(this, ONLY) - packageName) {
+            each(appSet(this, ONLY) + packageName) {
                 builder.addAllowedApplication(it)
                 added++
             }
             if (added > 0) return
         }
-        builder.addDisallowedApplication(packageName)
-        each(appSet(this, BYPASS) - packageName) { builder.addDisallowedApplication(it) }
+        each(appSet(this, BYPASS)) { builder.addDisallowedApplication(it) }
     }
 
     /** When the VPN interface last came up. */
@@ -662,6 +679,9 @@ class CoreService : VpnService() {
         private fun stopTunnel() {
             Tun2Socks.stop()
             mobile.Mobile.stopTun()
+            // Stop the core's fail-closed guard only after the tunnel has
+            // stopped, so no unprotected core socket can enter a live TUN.
+            instance?.clearSocketProtection()
         }
 
         /** Turns the VPN and the proxy off; the core keeps its API. */
