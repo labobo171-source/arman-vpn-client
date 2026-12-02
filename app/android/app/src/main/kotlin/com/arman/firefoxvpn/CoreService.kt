@@ -42,7 +42,7 @@ class CoreService : VpnService() {
     // The Go core must keep its own sockets outside this VPN, while the
     // app's WebView and other app traffic are routed into the TUN.
     private val socketProtector = object : mobile.SocketProtector {
-        override fun protect(fd: Int): Boolean = this@CoreService.protect(fd)
+        override fun protect(fd: Long): Boolean = this@CoreService.protect(fd.toInt())
     }
 
     private fun clearSocketProtection() {
