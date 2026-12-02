@@ -1,4 +1,4 @@
-//go:build !windows && !darwin && (!linux || android) && !android
+//go:build !windows && !darwin && (!linux || android)
 
 package egress
 
@@ -8,8 +8,8 @@ import (
 	"syscall"
 )
 
-// This file covers platforms without desktop TUN egress support. Android
-// has its own socket-protection implementation in egress_android.go.
+// The desktop TUN mode runs on Windows, Linux, and macOS; SetTun is never
+// called here (Android's VPN keeps the core's sockets out of it itself).
 
 var errNotHere = errors.New("the TUN mode is not available on this system")
 
