@@ -12,6 +12,8 @@ pluginManagement {
 
     repositories {
         google()
+        // Google-hosted mirror avoids transient HTTP 429 responses from Maven Central.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
         gradlePluginPortal()
     }
