@@ -579,3 +579,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "Arman VPN ${{ needs.test.outputs.version }}" \
             --notes-file notes.md
+
+# AYDIN bridge: keep the feature-branch validation workflow enabled.
