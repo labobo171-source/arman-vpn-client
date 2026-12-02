@@ -23,6 +23,54 @@ import (
 	"time"
 )
 
+// socket protection is supplied by the Android VpnService. The same
+// hook lives here (rather than in an Android-only replacement of Control)
+// so every platform-specific egress path keeps using the shared dialers.
+var (
+	socketProtectMu sync.RWMutex
+	socketProtect   func(int) bool
+	socketProtectRequired atomic.Bool
+)
+
+var (
+	errSocketProtectorMissing = errors.New("Android VPN socket protector is not registered")
+	errSocketProtectFailed = errors.New("Android refused to protect an outbound VPN-core socket")
+)
+
+// SetSocketProtector installs VpnService.protect(fd) for core-owned sockets.
+func SetSocketProtector(protect func(fd int) bool) {
+	socketProtectMu.Lock()
+	socketProtect = protect
+	socketProtectMu.Unlock()
+}
+
+// SetSocketProtectionRequired makes missing/failed protection fail closed
+// while the Android VPN TUN is active.
+func SetSocketProtectionRequired(required bool) {
+	socketProtectRequired.Store(required)
+}
+
+func protectSocket(c syscall.RawConn) error {
+	socketProtectMu.RLock()
+	protect := socketProtect
+	socketProtectMu.RUnlock()
+	if protect == nil {
+		if socketProtectRequired.Load() {
+			return errSocketProtectorMissing
+		}
+		return nil
+	}
+	var protectErr error
+	if err := c.Control(func(fd uintptr) {
+		if !protect(int(fd)) {
+			protectErr = errSocketProtectFailed
+		}
+	}); err != nil {
+		return err
+	}
+	return protectErr
+}
+
 // tunState is the running TUN adapter.
 type tunState struct {
 	index uint32
@@ -62,6 +110,9 @@ var ErrNoNetwork = errors.New("no network outside the TUN adapter")
 // network than the TUN and the default one (a second LAN, WSL's or a
 // virtual machine's) keeps that route (keepRoute).
 func Control(network, address string, c syscall.RawConn) error {
+	if err := protectSocket(c); err != nil {
+		return err
+	}
 	st := current.Load()
 	if st == nil {
 		return nil
