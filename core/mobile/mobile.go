@@ -89,6 +89,12 @@ type SocketProtector interface {
 	Protect(fd int) bool
 }
 
+// SetSocketProtectionRequired makes missing/failed protection fail closed
+// while Android's VPN TUN is active. Call before establishing the TUN.
+func SetSocketProtectionRequired(required bool) {
+	egress.SetSocketProtectionRequired(required)
+}
+
 // SetSocketProtector installs Android's socket-protection callback. Pass nil
 // after the core and its outbound workers have stopped.
 func SetSocketProtector(p SocketProtector) {
