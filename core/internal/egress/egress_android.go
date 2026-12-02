@@ -4,6 +4,7 @@ package egress
 
 import (
 	"errors"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -14,6 +15,8 @@ var (
 	socketProtector   func(int) bool
 	protectionNeeded  atomic.Bool
 )
+
+var errNotHere = errors.New("desktop TUN interface binding is not available on Android")
 
 var (
 	errSocketProtectorMissing = errors.New("Android VPN socket protector is not registered")
