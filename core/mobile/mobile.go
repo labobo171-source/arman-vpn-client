@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/armanlife/arman-vpn-client/core/internal/config"
+	"github.com/armanlife/arman-vpn-client/core/internal/egress"
 	"github.com/armanlife/arman-vpn-client/core/internal/logx"
 	"github.com/armanlife/arman-vpn-client/core/internal/netstate"
 	"github.com/armanlife/arman-vpn-client/core/internal/securefile"
@@ -79,6 +80,23 @@ func SetTimeZone(name string, offsetSeconds int32) {
 		return
 	}
 	time.Local = time.FixedZone(name, int(offsetSeconds))
+}
+
+// SocketProtector is implemented by Android's VpnService wrapper. Protect
+// must call VpnService.protect(fd), returning false when Android refuses it.
+// The app keeps the implementation alive until the core has stopped.
+type SocketProtector interface {
+	Protect(fd int) bool
+}
+
+// SetSocketProtector installs Android's socket-protection callback. Pass nil
+// after the core and its outbound workers have stopped.
+func SetSocketProtector(p SocketProtector) {
+	if p == nil {
+		egress.SetSocketProtector(nil)
+		return
+	}
+	egress.SetSocketProtector(func(fd int) bool { return p.Protect(fd) })
 }
 
 // SetWarpEngine tells the core where the WARP engine is: the app's native
