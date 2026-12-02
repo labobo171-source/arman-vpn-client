@@ -681,7 +681,8 @@ class CoreService : VpnService() {
             mobile.Mobile.stopTun()
             // Stop the core's fail-closed guard only after the tunnel has
             // stopped, so no unprotected core socket can enter a live TUN.
-            instance?.clearSocketProtection()
+            mobile.Mobile.setSocketProtectionRequired(false)
+            mobile.Mobile.setSocketProtector(null)
         }
 
         /** Turns the VPN and the proxy off; the core keeps its API. */
